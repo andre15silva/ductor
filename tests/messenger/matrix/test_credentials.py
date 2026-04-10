@@ -129,6 +129,53 @@ class TestLoginOrRestore:
         with pytest.raises(RuntimeError, match="Matrix AUTH FAILED"):
             await login_or_restore(client, config, tmp_path)
 
+    async def test_access_token_without_device_id_falls_through_to_password(
+        self, tmp_path: Path
+    ) -> None:
+        """access_token with empty device_id must not call restore_login (it would
+        bind an anonymous device).  The code falls through to password login instead."""
+        client = AsyncMock()
+        resp = MagicMock()
+        resp.access_token = "pw-tok"
+        resp.user_id = "@bot:test"
+        resp.device_id = "PW-DEV"
+        client.login.return_value = resp
+
+        config = MagicMock()
+        config.access_token = "some-token"
+        config.device_id = ""  # missing device_id — restore_login path is skipped
+        config.password = "secret"
+
+        await login_or_restore(client, config, tmp_path)
+
+        # restore_login must NOT be called with an empty device_id
+        client.restore_login.assert_not_called()
+        # falls through to password login
+        client.login.assert_awaited_once_with("secret", device_name="ductor")
+
+    async def test_saved_credentials_missing_device_id_field_falls_through(
+        self, tmp_path: Path
+    ) -> None:
+        """Saved credentials file missing 'device_id' must not cause KeyError —
+        the corrupt-credentials handler re-tries with password login."""
+        incomplete_creds = {"user_id": "@bot:test", "access_token": "tok"}
+        (tmp_path / "credentials.json").write_text(json.dumps(incomplete_creds))
+
+        client = AsyncMock()
+        resp = MagicMock()
+        resp.access_token = "fresh-tok"
+        resp.user_id = "@bot:test"
+        resp.device_id = "FRESH"
+        client.login.return_value = resp
+
+        config = MagicMock()
+        config.access_token = ""
+        config.device_id = ""
+        config.password = "secret"
+
+        await login_or_restore(client, config, tmp_path)
+        client.login.assert_awaited_once()
+
     async def test_corrupt_saved_credentials_falls_through(self, tmp_path: Path) -> None:
         (tmp_path / "credentials.json").write_text("not valid json")
 
