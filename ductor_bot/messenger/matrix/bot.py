@@ -103,6 +103,19 @@ class MatrixBot:
         self._agent_name = agent_name
         mx = config.matrix
         self._store_path = Path(config.ductor_home).expanduser() / mx.store_path
+
+        # Hard-fail if E2EE is requested (device_id set) but python-olm is not available.
+        # Silently starting without encryption means the bot appears online but can
+        # never decrypt messages in E2EE rooms — worse than refusing to start.
+        if mx.device_id:
+            try:
+                import olm  # noqa: F401
+            except ImportError:
+                raise RuntimeError(
+                    "device_id is set (E2EE requested) but python-olm is not installed. "
+                    "Install it with: pip install 'ductor[matrix]' (includes python-olm), "
+                    "or remove device_id from the matrix config to run without encryption."
+                ) from None
         self._store_path.mkdir(parents=True, exist_ok=True)
 
         self._client = AsyncClient(mx.homeserver, mx.user_id)
